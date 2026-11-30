@@ -3620,59 +3620,58 @@ function initServicesTrail(root = document) {
     // POINTER MOVE
     // ------------------------------------------------
 
-    
-function handlePointerMove(e) {
-  if (e.pointerType === "touch") return;
+    function handlePointerMove(e) {
+      if (e.pointerType === "touch") return;
 
-  if (!isInside) {
-    handlePointerEnter(e);
-    return;
-  }
+      if (!isInside) {
+        handlePointerEnter(e);
+        return;
+      }
 
-  const { point } = updatePointer(e);
+      const { point } = updatePointer(e);
 
-  if (!lastMoveSpawnPoint) {
-    lastMoveSpawnPoint = point;
-    return;
-  }
+      if (!lastMoveSpawnPoint) {
+        lastMoveSpawnPoint = point;
+        return;
+      }
 
-  const origin = lastMoveSpawnPoint;
+      const origin = lastMoveSpawnPoint;
 
-  const dx = point.x - origin.x;
-  const dy = point.y - origin.y;
+      const dx = point.x - origin.x;
+      const dy = point.y - origin.y;
 
-  const distance = Math.hypot(dx, dy);
+      const distance = Math.hypot(dx, dy);
 
-  // Wait until the fixed spawn distance is reached
-  if (distance < MOVE_THRESHOLD) return;
+      // Wait until the fixed spawn distance is reached
+      if (distance < MOVE_THRESHOLD) return;
 
-  // Calculate how many images should be spawned
-  const spawnCount = Math.floor(distance / MOVE_THRESHOLD);
+      // Calculate how many images should be spawned
+      const spawnCount = Math.floor(distance / MOVE_THRESHOLD);
 
-  // Spawn images at evenly spaced positions
-  for (let i = 1; i <= spawnCount; i++) {
-    const traveled = MOVE_THRESHOLD * i;
-    const progress = traveled / distance;
+      // Spawn images at evenly spaced positions
+      for (let i = 1; i <= spawnCount; i++) {
+        const traveled = MOVE_THRESHOLD * i;
+        const progress = traveled / distance;
 
-    pointer.x = origin.x + dx * progress;
-    pointer.y = origin.y + dy * progress;
+        pointer.x = origin.x + dx * progress;
+        pointer.y = origin.y + dy * progress;
 
-    spawnImage();
-  }
+        spawnImage();
+      }
 
-  // Preserve remaining distance for the next movement
-  const consumedDistance = spawnCount * MOVE_THRESHOLD;
-  const progress = consumedDistance / distance;
+      // Preserve remaining distance for the next movement
+      const consumedDistance = spawnCount * MOVE_THRESHOLD;
+      const progress = consumedDistance / distance;
 
-  lastMoveSpawnPoint = {
-    x: origin.x + dx * progress,
-    y: origin.y + dy * progress,
-  };
+      lastMoveSpawnPoint = {
+        x: origin.x + dx * progress,
+        y: origin.y + dy * progress,
+      };
 
-  // Restore actual pointer position
-  pointer.x = point.x;
-  pointer.y = point.y;
-}
+      // Restore actual pointer position
+      pointer.x = point.x;
+      pointer.y = point.y;
+    }
 
     // ------------------------------------------------
     // POINTER LEAVE
@@ -5738,6 +5737,7 @@ function initFlipbook(root) {
 
 function initPage(container) {
   if (!container) return () => {};
+  const mm = gsap.matchMedia();
 
   const cleanups = [];
 
@@ -5758,30 +5758,21 @@ function initPage(container) {
     cleanups.push(initFilterScrollTriggerRefresh(container));
     cleanups.push(initMarquee(container));
     cleanups.push(footerGalleryHover(container));
-    cleanups.push(initHeroStudioMouseMove(container));
-    cleanups.push(initServicesTrail(container));
-
-    // SECTION OVERLAP
-
-    cleanups.push(initSectionOverlapFull(container));
-
-    // WORK LAYOUT TOGGLE
-
     cleanups.push(initWorkLayoutToggle(container));
 
-    // WORK HOVER
-
-    const workHoverCleanup = initWorkHover(container);
-
-    if (workHoverCleanup) {
-      cleanups.push(workHoverCleanup);
-    }
-
-    const workCategoryHoverCleanup = initWorkCategoryHover(container);
-
-    if (workCategoryHoverCleanup) {
-      cleanups.push(workCategoryHoverCleanup);
-    }
+    mm.add("(min-width: 992px)", () => {
+      cleanups.push(initHeroStudioMouseMove(container));
+      cleanups.push(initServicesTrail(container));
+      cleanups.push(initSectionOverlapFull(container));
+      const workHoverCleanup = initWorkHover(container);
+      if (workHoverCleanup) {
+        cleanups.push(workHoverCleanup);
+      }
+      const workCategoryHoverCleanup = initWorkCategoryHover(container);
+      if (workCategoryHoverCleanup) {
+        cleanups.push(workCategoryHoverCleanup);
+      }
+    });
 
     // ADD MORE ANIMATIONS HERE
   }, container);
