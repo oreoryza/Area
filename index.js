@@ -5125,12 +5125,29 @@ function initNavbarMobile() {
       navToggle.setAttribute("aria-expanded", "false");
     };
 
+    // Close ketika click toggle
     navToggle.addEventListener("click", handleToggle);
 
+    // Close ketika click logo
     logo?.addEventListener("click", handleClose);
 
+    // Close ketika click nav links
     navLinks?.forEach((link) => {
       link.addEventListener("click", handleClose);
+    });
+
+    // Close ketika click di luar navbar
+    const handleOutsideClick = (event) => {
+      if (!navbar.contains(event.target)) {
+        handleClose();
+      }
+    };
+
+    document.addEventListener("click", handleOutsideClick);
+
+    // Close ketika user melakukan scroll
+    window.addEventListener("scroll", handleClose, {
+      passive: true,
     });
 
     return () => {
@@ -5140,6 +5157,9 @@ function initNavbarMobile() {
       navLinks?.forEach((link) => {
         link.removeEventListener("click", handleClose);
       });
+
+      document.removeEventListener("click", handleOutsideClick);
+      window.removeEventListener("scroll", handleClose);
 
       tl.revert();
     };
