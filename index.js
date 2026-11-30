@@ -5075,25 +5075,26 @@ function initNavbarMobile() {
     );
     const navToggle = navigationWrapper?.querySelector("[data-nav-toggle]");
 
+    const logo = navWrapper?.querySelector(".logo");
+    const navLinks = navWrapper?.querySelectorAll(".nav-link");
+
     if (!navbar || !navWrapper || !navigationWrapper || !navToggle) return;
 
-    // Initial state
     gsap.set(navigationWrapper, {
       height: "100%",
       overflow: "hidden",
     });
 
-    // Timeline
     const tl = gsap.timeline({
       paused: true,
     });
 
     tl.set(navbar, {
       mixBlendMode: "normal",
-    }, 0)
+    })
       .set(navWrapper, {
         color: "#000",
-      }, 0)
+      })
       .to(navigationWrapper, {
         height: "auto",
         backgroundColor: "#fff",
@@ -5115,17 +5116,36 @@ function initNavbarMobile() {
       navToggle.setAttribute("aria-expanded", String(isOpen));
     };
 
+    const handleClose = () => {
+      if (!isOpen) return;
+
+      isOpen = false;
+      tl.reverse();
+
+      navToggle.setAttribute("aria-expanded", "false");
+    };
+
     navToggle.addEventListener("click", handleToggle);
+
+    logo?.addEventListener("click", handleClose);
+
+    navLinks?.forEach((link) => {
+      link.addEventListener("click", handleClose);
+    });
 
     return () => {
       navToggle.removeEventListener("click", handleToggle);
-      tl.kill();
+      logo?.removeEventListener("click", handleClose);
+
+      navLinks?.forEach((link) => {
+        link.removeEventListener("click", handleClose);
+      });
+
+      tl.revert();
     };
   });
 
-  return () => {
-    mm.revert();
-  };
+  return () => mm.revert();
 }
 
 /* =========================================
