@@ -3900,31 +3900,47 @@ function initTeamScroll(root) {
 function initScrollAnimations(container) {
   if (!container) return () => {};
 
-  const cleanups = [
+  const mm = gsap.matchMedia();
+
+  // Berjalan di semua ukuran layar
+  const alwaysCleanups = [
     initLineReveal(container),
     initLineRevealOpacity(container),
     initStaggerReveal(container),
-    initPeopleItemAnimation(container),
-    initWTAScale(container),
     initWTARunning(container),
-    initDisciplinesRunning(container),
+    initWTAScale(container),
     initCsSpacer(container),
+    initDisciplinesRunning(container),
     initDisciplineScroll(container),
     initGlobalParallax(container),
-    initCurated(container),
-    initServiceAccordion(container),
     initTeamScroll(container),
-    initHowRail(container),
     initDiagonalScroll(container),
   ];
+  
+  // Hanya berjalan pada desktop (min-width: 992px)
+  mm.add("(min-width: 992px)", () => {
+    const desktopCleanups = [
+      initPeopleItemAnimation(container),
+      initServiceAccordion(container),
+      initCurated(container),
+      initHowRail(container),
+    ];
+
+    return () => {
+      desktopCleanups.reverse().forEach((cleanup) => cleanup?.());
+    };
+  });
 
   let active = true;
+
   const refreshScrollTriggers = () => {
     if (active) ScrollTrigger?.refresh();
   };
-  const pendingImages = Array.from(container.querySelectorAll("img")).filter(
-    (image) => !image.complete,
-  );
+
+  const pendingImages = Array.from(
+    container.querySelectorAll("img"),
+  ).filter((image) => !image.complete);
+
   const refreshFrame = requestAnimationFrame(refreshScrollTriggers);
 
   pendingImages.forEach((image) => {
@@ -3943,7 +3959,9 @@ function initScrollAnimations(container) {
       image.removeEventListener("error", refreshScrollTriggers);
     });
 
-    cleanups.reverse().forEach((cleanup) => cleanup?.());
+    mm.revert();
+
+    alwaysCleanups.reverse().forEach((cleanup) => cleanup?.());
   };
 }
 
