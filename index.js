@@ -5064,6 +5064,70 @@ function initNavbar() {
   };
 }
 
+function initNavbarMobile() {
+  const mm = gsap.matchMedia();
+
+  mm.add("(max-width: 991px)", () => {
+    const navbar = document.querySelector(".navbar");
+    const navWrapper = navbar?.querySelector(".nav-wrapper");
+    const navigationWrapper = navWrapper?.querySelector(
+      ".navigation-wrapper",
+    );
+    const navToggle = navigationWrapper?.querySelector("[data-nav-toggle]");
+
+    if (!navbar || !navWrapper || !navigationWrapper || !navToggle) return;
+
+    // Initial state
+    gsap.set(navigationWrapper, {
+      height: "100%",
+      overflow: "hidden",
+    });
+
+    // Timeline
+    const tl = gsap.timeline({
+      paused: true,
+    });
+
+    tl.set(navbar, {
+      mixBlendMode: "normal",
+    }, 0)
+      .set(navWrapper, {
+        color: "#000",
+      }, 0)
+      .to(navigationWrapper, {
+        height: "auto",
+        backgroundColor: "#fff",
+        duration: 0.6,
+        ease: "power2.inOut",
+      });
+
+    let isOpen = false;
+
+    const handleToggle = () => {
+      isOpen = !isOpen;
+
+      if (isOpen) {
+        tl.play();
+      } else {
+        tl.reverse();
+      }
+
+      navToggle.setAttribute("aria-expanded", String(isOpen));
+    };
+
+    navToggle.addEventListener("click", handleToggle);
+
+    return () => {
+      navToggle.removeEventListener("click", handleToggle);
+      tl.kill();
+    };
+  });
+
+  return () => {
+    mm.revert();
+  };
+}
+
 /* =========================================
    CUSTOM CURSOR
    Global Event Delegation
@@ -5859,7 +5923,11 @@ function reinitWebflow() {
 
 function initBarba() {
   window.scrollTo(0, 0);
-  initNavbar();
+  const mm = gsap.matchMedia();
+  mm.add("(min-width: 992px)", () => {
+    initNavbar();
+  });
+  initNavbarMobile();
 
   const wrapper = document.querySelector('[data-barba="wrapper"]');
 
