@@ -3914,12 +3914,12 @@ function initScrollAnimations(container) {
     initDisciplineScroll(container),
     initGlobalParallax(container),
     initTeamScroll(container),
-    initDiagonalScroll(container),
   ];
   
   // Hanya berjalan pada desktop (min-width: 992px)
   mm.add("(min-width: 992px)", () => {
     const desktopCleanups = [
+      initDiagonalScroll(container),
       initPeopleItemAnimation(container),
       initServiceAccordion(container),
       initCurated(container),
