@@ -1417,24 +1417,30 @@ function initDisciplinesRunning(root) {
   };
 }
 
+// Registry agar satu rail tidak diinisialisasi berulang kali.
+const disciplineRailCleanups = new WeakMap();
+
 function addSplitTextSequence({
   target,
-  sources,
-  splitInstances,
-  cleanups,
+  sources = [],
+  splitInstances = [],
+  cleanups = [],
   duration = 0.8,
 }) {
-  if (!target || sources.length !== 4) return;
+  const sourceElements = Array.from(sources || [])
+    .filter((source) => source && source.nodeType === 1)
+    .slice(0, 4);
+
+  if (!target || !sourceElements.length) return null;
 
   const parent = target.parentElement;
-  if (!parent) return;
+  if (!parent) return null;
 
   const originalHTML = target.innerHTML;
 
-  // Set initial value
-  target.innerHTML = sources[0].innerHTML;
+  // Konten pertama menjadi layer utama.
+  target.innerHTML = sourceElements[0].innerHTML;
 
-  // Positioning context
   if (getComputedStyle(parent).position === "static") {
     gsap.set(parent, { position: "relative" });
   }
@@ -1442,26 +1448,35 @@ function addSplitTextSequence({
   const targetRect = target.getBoundingClientRect();
   const parentRect = parent.getBoundingClientRect();
 
+  if (!targetRect.width) {
+    target.innerHTML = originalHTML;
+    return null;
+  }
+
   const top =
     targetRect.top -
     parentRect.top -
-    (parseFloat(getComputedStyle(parent).borderTopWidth) || 0) +
+    parent.clientTop +
     parent.scrollTop;
 
   const left =
     targetRect.left -
     parentRect.left -
-    (parseFloat(getComputedStyle(parent).borderLeftWidth) || 0) +
+    parent.clientLeft +
     parent.scrollLeft;
 
-  const layers = sources.map((source, index) => {
-    const element = index === 0 ? target : target.cloneNode(false);
+  // Membuat layer setiap konten.
+  const layers = sourceElements.map((source, index) => {
+    const element =
+      index === 0 ? target : target.cloneNode(false);
 
     if (index > 0) {
       element.innerHTML = source.innerHTML;
 
       element.removeAttribute("id");
       element.removeAttribute("data-fd-text");
+      element.removeAttribute("data-fd-head");
+
       element.setAttribute("aria-hidden", "true");
 
       parent.appendChild(element);
@@ -1471,6 +1486,7 @@ function addSplitTextSequence({
         top,
         left,
         width: targetRect.width,
+        boxSizing: "border-box",
         margin: 0,
         pointerEvents: "none",
       });
@@ -1489,59 +1505,93 @@ function addSplitTextSequence({
     };
   });
 
-  // Initial states
-  layers.forEach(({ lines }) => {
-    gsap.set(lines, {
-      yPercent: 100,
-    });
+  const allLines = layers.flatMap(({ lines }) => lines);
+
+  gsap.set(allLines, {
+    yPercent: 100,
   });
 
   let currentIndex = -1;
-  const allLines = layers.flatMap(({ lines }) => lines);
+  let destroyed = false;
 
-  const animateToStage = (index) => {
+  // =================================
+  // TEXT TRANSITION
+  // =================================
+
+  const animateToStage = (requestedIndex) => {
+    if (destroyed) return;
+
+    const normalizedIndex = Number.isFinite(requestedIndex)
+      ? Math.floor(requestedIndex)
+      : -1;
+
+    const index =
+      normalizedIndex < 0
+        ? -1
+        : Math.min(normalizedIndex, layers.length - 1);
+
     if (index === currentIndex) return;
 
     const previousIndex = currentIndex;
+
     const direction = index > previousIndex ? 1 : -1;
 
+    // Hentikan seluruh animasi sebelumnya.
     gsap.killTweensOf(allLines);
 
+    // Atur posisi setiap layer secara konsisten.
     layers.forEach(({ lines }, layerIndex) => {
-      const yPercent =
-        layerIndex === previousIndex
-          ? 0
-          : index >= 0 &&
-              (layerIndex < index || (layerIndex === index && direction < 0))
-            ? -100
-            : 100;
+      let yPercent = 100;
+
+      if (layerIndex === previousIndex) {
+        yPercent = 0;
+      } else if (index >= 0 && layerIndex === index) {
+        yPercent = direction > 0 ? 100 : -100;
+      } else if (index >= 0 && layerIndex < index) {
+        yPercent = -100;
+      }
 
       gsap.set(lines, { yPercent });
     });
 
+    // Keluar: konten sebelumnya.
     if (previousIndex >= 0) {
       gsap.to(layers[previousIndex].lines, {
-        yPercent: index < 0 ? 100 : direction > 0 ? -100 : 100,
+        yPercent:
+          index < 0
+            ? 100
+            : direction > 0
+              ? -100
+              : 100,
+
         duration,
         ease: "power2.out",
-        overwrite: "auto",
+        overwrite: true,
       });
     }
 
+    // Masuk: konten berikutnya.
     if (index >= 0) {
       gsap.to(layers[index].lines, {
         yPercent: 0,
         duration,
         ease: "power2.out",
-        overwrite: "auto",
+        overwrite: true,
       });
     }
 
     currentIndex = index;
   };
 
-  // Cleanup
+  // =================================
+  // CLEANUP
+  // =================================
+
   cleanups.push(() => {
+    if (destroyed) return;
+
+    destroyed = true;
+
     gsap.killTweensOf(allLines);
 
     layers.slice(1).forEach(({ element }) => {
@@ -1555,17 +1605,29 @@ function addSplitTextSequence({
 }
 
 function initDisciplineScroll(root = document) {
-  const scope = typeof root === "string" ? document.querySelector(root) : root;
+  const scope =
+    typeof root === "string"
+      ? document.querySelector(root)
+      : root;
 
   if (!scope) return () => {};
 
   const rails = scope.matches?.(".cs-rail")
     ? [scope]
-    : Array.from(scope.querySelectorAll(".cs-rail"));
+    : Array.from(scope.querySelectorAll?.(".cs-rail") || []);
 
   const cleanups = [];
 
+  let destroyed = false;
+
   rails.forEach((rail) => {
+    // Hindari inisialisasi ganda pada rail yang sama.
+    const previousCleanup = disciplineRailCleanups.get(rail);
+
+    if (previousCleanup) {
+      previousCleanup();
+    }
+
     const wrap = rail.querySelector(".cs-wrap");
     const card = wrap?.querySelector(".cs-card");
     const imgList = wrap?.querySelector(".cs-img-list");
@@ -1573,13 +1635,39 @@ function initDisciplineScroll(root = document) {
 
     if (!card || !imgList) return;
 
+    // =================================
+    // IMAGE SEQUENCES
+    // =================================
+
     const imageSequences = [imgWrap, imgList]
       .filter(Boolean)
-      .map((group) => Array.from(group.querySelectorAll("[data-cs-img]")))
+      .map((group) => {
+        const images = [];
+
+        if (group.matches?.("[data-cs-img]")) {
+          images.push(group);
+        }
+
+        images.push(
+          ...Array.from(
+            group.querySelectorAll("[data-cs-img]")
+          )
+        );
+
+        return images.slice(0, 4);
+      })
       .filter((images) => images.length);
+
     const parallaxImages = imageSequences
-      .flatMap((images) => images.map((group) => group.querySelector("img")))
+      .flatMap((images) =>
+        images.map((group) =>
+          group.matches?.("img")
+            ? group
+            : group.querySelector("img")
+        )
+      )
       .filter(Boolean);
+
     const splitInstances = [];
     const sequenceCleanups = [];
     const stageAnimations = [];
@@ -1593,29 +1681,54 @@ function initDisciplineScroll(root = document) {
 
     const textSequences = [
       {
-        target: card.querySelector(".cs-card-grid-text .text-32"),
-        sources: Array.from(rail.querySelectorAll(".cs-text-list .text-32")),
-      },
-      {
-        target: card.querySelector(".cs-card-number .tc-geist-mono .text-16"),
+        target: card.querySelector(
+          ".cs-card-grid-text .text-32"
+        ),
+
         sources: Array.from(
-          rail.querySelectorAll(".cs-card-number-list .text-16"),
+          rail.querySelectorAll(
+            ".cs-text-list .text-32"
+          )
         ),
       },
+
       {
-        target: card.querySelector(".cs-card-bottom-title .h1"),
+        target: card.querySelector(
+          ".cs-card-number .tc-geist-mono .text-16"
+        ),
+
         sources: Array.from(
-          rail.querySelectorAll(".cs-card-bottom-title-list .h1"),
+          rail.querySelectorAll(
+            ".cs-card-number-list .text-16"
+          )
+        ),
+      },
+
+      {
+        target: card.querySelector(
+          ".cs-card-bottom-title .h1"
+        ),
+
+        sources: Array.from(
+          rail.querySelectorAll(
+            ".cs-card-bottom-title-list .h1"
+          )
         ),
       },
     ];
 
-    // Elements managed by dynamic sequence
     const sequenceTargets = textSequences
-      .map(({ target }) => target)
-      .filter(Boolean);
+      .filter(({ target, sources }) =>
+        target && sources.length
+      )
+      .map(({ target }) => target);
+
+    // =================================
+    // GSAP CONTEXT
+    // =================================
 
     const ctx = gsap.context(() => {
+
       // =================================
       // INITIAL STATES
       // =================================
@@ -1624,33 +1737,43 @@ function initDisciplineScroll(root = document) {
         height: "7.125em",
       });
 
-      // gsap.set(imgList, {
-      //   clipPath: "inset(50% 0% 50% 0%)",
-      // });
-
       if (imgWrap) {
         gsap.set(imgWrap, {
           clipPath: "inset(100% 0% 0% 0%)",
         });
       }
 
-      gsap.set(imageSequences.map((images) => images[0]).filter(Boolean), {
-        clipPath: "inset(0% 0% 0% 0%)",
-      });
+      gsap.set(
+        imageSequences
+          .map((images) => images[0])
+          .filter(Boolean),
+        {
+          clipPath: "inset(0% 0% 0% 0%)",
+        }
+      );
 
       gsap.set(
-        imageSequences.flatMap((images) => images.slice(1, 4)),
+        imageSequences.flatMap((images) =>
+          images.slice(1)
+        ),
         {
           clipPath: "inset(100% 0% 0% 0%)",
-        },
+        }
       );
-      gsap.set(parallaxImages, { yPercent: 15 });
+
+      gsap.set(parallaxImages, {
+        yPercent: 15,
+      });
 
       // =================================
       // SPLIT HEAD
       // =================================
 
-      card.querySelectorAll("[data-fd-head]").forEach((el) => {
+      const headTargets = Array.from(
+        card.querySelectorAll("[data-fd-head]")
+      );
+
+      headTargets.forEach((el) => {
         const split = new SplitText(el, {
           type: "lines",
           mask: "lines",
@@ -1662,16 +1785,24 @@ function initDisciplineScroll(root = document) {
 
       // =================================
       // SPLIT REGULAR TEXT
-      // Exclude dynamic sequence targets
       // =================================
 
       card.querySelectorAll("[data-fd-text]").forEach((el) => {
         const isSequenceTarget = sequenceTargets.some(
           (target) =>
-            el === target || el.contains(target) || target.contains(el),
+            el === target ||
+            el.contains(target) ||
+            target.contains(el)
         );
 
-        if (isSequenceTarget) return;
+        const isHeadTarget = headTargets.some(
+          (head) =>
+            el === head ||
+            el.contains(head) ||
+            head.contains(el)
+        );
+
+        if (isSequenceTarget || isHeadTarget) return;
 
         const split = new SplitText(el, {
           type: "lines",
@@ -1682,7 +1813,6 @@ function initDisciplineScroll(root = document) {
         textLines.push(...split.lines);
       });
 
-      // Initial states
       gsap.set(headLines, {
         yPercent: 0,
       });
@@ -1711,19 +1841,18 @@ function initDisciplineScroll(root = document) {
         },
       });
 
-      // Fixed timeline duration: 5 units
+      // Pastikan durasi timeline tetap 4 unit.
       tl.to(
         progress,
         {
-          value: 4,
+          value: 1,
           duration: 4,
         },
-        0,
+        0
       );
 
       // =================================
-      // STAGE 1 — 0% to 20%
-      // INITIAL REVEAL
+      // STAGE 1 — INITIAL REVEAL
       // =================================
 
       tl.to(
@@ -1733,7 +1862,7 @@ function initDisciplineScroll(root = document) {
           backgroundColor: "white",
           duration: 1,
         },
-        0,
+        0
       );
 
       tl.fromTo(
@@ -1745,7 +1874,7 @@ function initDisciplineScroll(root = document) {
           clipPath: "inset(0% 0% 0% 0%)",
           duration: 1,
         },
-        0,
+        0
       );
 
       if (imgWrap) {
@@ -1758,9 +1887,13 @@ function initDisciplineScroll(root = document) {
             clipPath: "inset(0% 0% 0% 0%)",
             duration: 1,
           },
-          0,
+          0
         );
       }
+
+      // =================================
+      // IMAGE ANIMATION
+      // =================================
 
       imageSequences.forEach((images) => {
         images.forEach((group, index) => {
@@ -1771,11 +1904,14 @@ function initDisciplineScroll(root = document) {
                 clipPath: "inset(0% 0% 0% 0%)",
                 duration: 1,
               },
-              index,
+              index
             );
           }
 
-          const image = group.querySelector("img");
+          const image = group.matches?.("img")
+            ? group
+            : group.querySelector("img");
+
           if (!image) return;
 
           tl.to(
@@ -1784,14 +1920,14 @@ function initDisciplineScroll(root = document) {
               yPercent: 0,
               duration: 1,
             },
-            index,
+            index
           ).to(
             image,
             {
               yPercent: -15,
               duration: 1,
             },
-            index + 1,
+            index + 1
           );
         });
       });
@@ -1801,6 +1937,8 @@ function initDisciplineScroll(root = document) {
       // =================================
 
       textSequences.forEach(({ target, sources }) => {
+        if (!target || !sources.length) return;
+
         const animateToStage = addSplitTextSequence({
           target,
           sources,
@@ -1809,91 +1947,126 @@ function initDisciplineScroll(root = document) {
           duration: 0.8,
         });
 
-        if (animateToStage) stageAnimations.push(animateToStage);
+        if (animateToStage) {
+          stageAnimations.push(animateToStage);
+        }
       });
+
+      // =================================
+      // STAGE CONTROLLER
+      // =================================
 
       let activeStage = 0;
 
-      tl.eventCallback("onUpdate", () => {
+      const syncStage = () => {
+
+        // 5 bagian: masing-masing 20%.
         const stage = Math.max(
           0,
-          Math.min(4, Math.floor(progress.value + 0.5)),
+          Math.min(4, Math.floor(tl.progress() * 5))
         );
 
         if (stage === activeStage) return;
 
         activeStage = stage;
 
+        // Heading animation.
         if (headLines.length) {
+          gsap.killTweensOf(headLines);
+
           gsap.to(headLines, {
             yPercent: stage > 0 ? -100 : 0,
             duration: 0.5,
             ease: "power2.out",
-            overwrite: "auto",
+            overwrite: true,
           });
         }
 
+        // Regular text animation.
         if (textLines.length) {
+          gsap.killTweensOf(textLines);
+
           gsap.to(textLines, {
             yPercent: stage > 0 ? 0 : 100,
             duration: 0.5,
             delay: 0.5,
             ease: "power2.out",
-            overwrite: "auto",
+            overwrite: true,
           });
         }
 
-        stageAnimations.forEach((animateToStage) => animateToStage(stage - 1));
-      });
+        // Dynamic text transition.
+        stageAnimations.forEach((animateToStage) => {
+          animateToStage(stage - 1);
+        });
+      };
 
-      // =================================
-      // STAGE 2 — 20% to 40%
-      // VALUE 1 → VALUE 2
-      // =================================
+      tl.eventCallback("onUpdate", syncStage);
 
-      // Handled by addSplitTextSequence
+      // Sinkronisasi awal jika halaman dibuka
+      // pada posisi scroll yang bukan nol.
+      syncStage();
 
-      // =================================
-      // STAGE 3 — 40% to 60%
-      // VALUE 2 → VALUE 3
-      // =================================
-
-      // Handled by addSplitTextSequence
-
-      // =================================
-      // STAGE 4 — 60% to 80%
-      // VALUE 3 → VALUE 4
-      // =================================
-
-      // Handled by addSplitTextSequence
-
-      // =================================
-      // STAGE 5 — 80% to 100%
-      // HOLD
-      // =================================
     }, rail);
 
     // =================================
     // CLEANUP
     // =================================
 
-    cleanups.push(() => {
-      ctx.revert();
+    let railDestroyed = false;
 
+    const cleanupRail = () => {
+      if (railDestroyed) return;
+
+      railDestroyed = true;
+
+      // Hentikan tween yang dibuat dari callback.
+      gsap.killTweensOf(headLines);
+      gsap.killTweensOf(textLines);
+
+      // Kembalikan GSAP context.
+      try {
+        ctx.revert();
+      } catch (error) {
+        console.warn("Discipline context cleanup:", error);
+      }
+
+      // Kembalikan SplitText.
       splitInstances.forEach((split) => {
-        split.revert();
+        try {
+          split.revert();
+        } catch (error) {
+          console.warn("SplitText cleanup:", error);
+        }
       });
 
+      // Hapus clone dan pulihkan konten asli.
       sequenceCleanups.forEach((cleanup) => {
-        cleanup();
+        try {
+          cleanup();
+        } catch (error) {
+          console.warn("Text sequence cleanup:", error);
+        }
       });
-    });
+
+      if (disciplineRailCleanups.get(rail) === cleanupRail) {
+        disciplineRailCleanups.delete(rail);
+      }
+    };
+
+    disciplineRailCleanups.set(rail, cleanupRail);
+    cleanups.push(cleanupRail);
   });
 
   ScrollTrigger.refresh();
 
   return () => {
+    if (destroyed) return;
+
+    destroyed = true;
+
     cleanups.forEach((cleanup) => cleanup());
+
     ScrollTrigger.refresh();
   };
 }
