@@ -3897,348 +3897,6 @@ function initTeamScroll(root) {
   };
 }
 
-function initFlipbook(root) {
-  const books = [
-    ...(root.matches?.("[data-flipbook]") ? [root] : []),
-    ...root.querySelectorAll("[data-flipbook]"),
-  ];
-
-  if (!books.length) return () => {};
-
-  if (!window.gsap) {
-    console.error("GSAP is not available for the flipbook.");
-    return () => {};
-  }
-
-  if (!window.ScrollTrigger) {
-    console.error("ScrollTrigger is not available for the flipbook.");
-    return () => {};
-  }
-
-  const gsapApi = window.gsap;
-  const cleanups = books.map((book) => {
-    const bookElement = book.querySelector("[data-flipbook-book]");
-    const stickyStage = book.querySelector("[data-flipbook-sticky]");
-    const pages = bookElement
-      ? Array.from(bookElement.querySelectorAll("[data-flipbook-page]"))
-      : [];
-
-    if (!bookElement || !stickyStage || pages.length < 2) {
-      console.warn("Flipbook stage, book element, or pages were not found.");
-      return () => {};
-    }
-
-    const hasCuratedItem = (page) =>
-      page.matches('[data-curated="item"]') ||
-      Boolean(page.querySelector('[data-curated="item"]'));
-
-    const curatedPageItems = pages.flatMap((page) => {
-      const items = [
-        ...(page.matches('[data-curated="item"]') ? [page] : []),
-        ...page.querySelectorAll('[data-curated="item"]'),
-      ];
-
-      return items.flatMap((item) => {
-        const wrapper = item.closest('[data-curated="wrapper"]');
-        return wrapper ? [{ item, page, wrapper }] : [];
-      });
-    });
-
-    const bounds = bookElement.getBoundingClientRect();
-    if (!bounds.width || !bounds.height) {
-      console.warn("Flipbook has no measurable dimensions.");
-      return () => {};
-    }
-
-    const originalPosition = bookElement.style.position;
-    const originalPageStyles = pages.map((page) => page.getAttribute("style"));
-    if (window.getComputedStyle(bookElement).position === "static") {
-      bookElement.style.position = "relative";
-    }
-
-    const placeholders = pages.map((page) => {
-      const placeholder = document.createComment("flipbook-page");
-      page.parentNode.insertBefore(placeholder, page);
-      page.remove();
-      return placeholder;
-    });
-
-    const stage = document.createElement("div");
-    stage.dataset.flipbookStage = "";
-    Object.assign(stage.style, {
-      columnGap: "1em",
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-      gridTemplateRows: "minmax(0, 1fr)",
-      inset: "0",
-      perspective: "1600px",
-      position: "absolute",
-      transformStyle: "preserve-3d",
-      zIndex: "0",
-    });
-
-    const createSide = (side, column) => {
-      const element = document.createElement("div");
-      element.dataset.flipbookSide = side;
-      Object.assign(element.style, {
-        gridColumn: String(column),
-        minHeight: "0",
-        minWidth: "0",
-        overflow: "hidden",
-        position: "relative",
-        zIndex: "1",
-      });
-      return element;
-    };
-
-    const leftSide = createSide("left", 1);
-    const rightSide = createSide("right", 2);
-    stage.append(leftSide, rightSide);
-    bookElement.append(stage);
-
-    let active = true;
-    let activeSheet = null;
-    let currentIndex = 0;
-    let isPortrait = bounds.width < 560;
-    let scrollProgress = 0;
-    let scrollTrigger = null;
-    let resizeObserver = null;
-    let destroyCurated = () => {};
-
-    const pagesPerTurn = () => (isPortrait ? 1 : 2);
-    const turnCount = () => Math.floor((pages.length - 1) / pagesPerTurn());
-
-    const configureLayout = () => {
-      stage.style.gridTemplateColumns = isPortrait
-        ? "minmax(0, 1fr)"
-        : "minmax(0, 1fr) minmax(0, 1fr)";
-      stage.style.columnGap = isPortrait ? "0" : "1em";
-      leftSide.style.display = isPortrait ? "none" : "block";
-      rightSide.style.gridColumn = isPortrait ? "1" : "2";
-    };
-
-    const mountPage = (side, page) => {
-      side.replaceChildren();
-      side.style.setProperty("overflow", "hidden");
-      if (!page) return;
-
-      if (hasCuratedItem(page)) {
-        side.style.setProperty("overflow", "visible", "important");
-      }
-      page.style.width = "100%";
-      page.style.height = "100%";
-      side.append(page);
-    };
-
-    const renderView = (index) => {
-      destroyCurated();
-      destroyCurated = () => {};
-
-      leftSide.replaceChildren();
-      rightSide.replaceChildren();
-
-      if (isPortrait) {
-        mountPage(rightSide, pages[index]);
-      } else {
-        mountPage(leftSide, pages[index]);
-        mountPage(rightSide, pages[index + 1]);
-      }
-
-      const curatedCleanups = curatedPageItems
-        .filter(({ page }) => page.isConnected)
-        .map(({ item, wrapper }) =>
-          initCurated(wrapper, {
-            includeFlipbookPages: true,
-            item,
-          }),
-        );
-      destroyCurated = () => {
-        curatedCleanups.reverse().forEach((cleanup) => cleanup());
-      };
-    };
-
-    const clonePageFace = (page) => {
-      const clone = page.cloneNode(true);
-      clone.setAttribute("aria-hidden", "true");
-      clone.style.pointerEvents = "none";
-      if (clone.id) clone.removeAttribute("id");
-      clone.querySelectorAll("[id]").forEach((element) => {
-        element.removeAttribute("id");
-      });
-      return clone;
-    };
-
-    const createSheet = (frontPage, backPage, direction) => {
-      const sheet = document.createElement("div");
-      sheet.dataset.flipbookSheet = "";
-      Object.assign(sheet.style, {
-        height: "100%",
-        position: "absolute",
-        top: "0",
-        transformStyle: "preserve-3d",
-        width: isPortrait ? "100%" : "50%",
-        zIndex: "10",
-      });
-
-      if (isPortrait) {
-        sheet.style.left = "0";
-        sheet.style.transformOrigin = "50% 50%";
-      } else if (direction > 0) {
-        sheet.style.left = "50%";
-        sheet.style.transformOrigin = "left center";
-      } else {
-        sheet.style.left = "0";
-        sheet.style.transformOrigin = "right center";
-      }
-
-      const createFace = (page, backFace, insetSide) => {
-        const face = document.createElement("div");
-        const allowOverflow = !backFace && hasCuratedItem(page);
-        Object.assign(face.style, {
-          backfaceVisibility: "hidden",
-          inset: "0",
-          overflow: allowOverflow ? "visible" : "hidden",
-          pointerEvents: "none",
-          position: "absolute",
-        });
-
-        const pageFrame = document.createElement("div");
-        Object.assign(pageFrame.style, {
-          bottom: "0",
-          left: insetSide === "left" && !isPortrait ? "0.5em" : "0",
-          overflow: allowOverflow ? "visible" : "hidden",
-          position: "absolute",
-          right: insetSide === "right" && !isPortrait ? "0.5em" : "0",
-          top: "0",
-        });
-        if (allowOverflow) {
-          face.style.setProperty("overflow", "visible", "important");
-          pageFrame.style.setProperty("overflow", "visible", "important");
-        }
-        if (backFace) face.style.transform = "rotateY(180deg)";
-        pageFrame.append(page);
-        face.append(pageFrame);
-        return face;
-      };
-
-      const frontInset = isPortrait || direction > 0 ? "left" : "right";
-      const backInset = isPortrait || direction > 0 ? "right" : "left";
-      const frontFace = createFace(frontPage, false, frontInset);
-      const backFace = createFace(clonePageFace(backPage), true, backInset);
-      sheet.append(frontFace, backFace);
-      stage.append(sheet);
-
-      return sheet;
-    };
-
-    const syncToScroll = () => {
-      const maxTurns = turnCount();
-      if (!active || !maxTurns) return;
-
-      const progress = gsapApi.utils.clamp(
-        0,
-        maxTurns,
-        scrollProgress * maxTurns,
-      );
-      const isComplete = progress >= maxTurns;
-      const turnIndex = Math.min(Math.floor(progress), maxTurns - 1);
-      const turnProgress = isComplete ? 0 : progress - turnIndex;
-      const nextIndex = isComplete
-        ? maxTurns * pagesPerTurn()
-        : turnIndex * pagesPerTurn();
-
-      if (currentIndex !== nextIndex || (turnProgress === 0 && activeSheet)) {
-        activeSheet?.remove();
-        activeSheet = null;
-        currentIndex = nextIndex;
-        renderView(currentIndex);
-      }
-
-      if (isComplete || turnProgress === 0) return;
-
-      const nextPageIndex = currentIndex + pagesPerTurn();
-      const frontPage = pages[isPortrait ? currentIndex : currentIndex + 1];
-      const backPage = pages[nextPageIndex];
-
-      if (!frontPage || !backPage) return;
-
-      if (!activeSheet) {
-        activeSheet = createSheet(frontPage, backPage, 1);
-
-        if (isPortrait) {
-          mountPage(rightSide, pages[nextPageIndex]);
-        } else {
-          mountPage(rightSide, pages[nextPageIndex + 1]);
-        }
-      }
-
-      gsapApi.set(activeSheet, {
-        rotationY: -180 * turnProgress,
-      });
-    };
-
-    const handleResize = () => {
-      const nextPortrait = bookElement.clientWidth < 560;
-      if (nextPortrait === isPortrait) return;
-
-      activeSheet?.remove();
-      activeSheet = null;
-      isPortrait = nextPortrait;
-      currentIndex = 0;
-      configureLayout();
-      renderView(currentIndex);
-      window.ScrollTrigger.refresh();
-      syncToScroll();
-    };
-
-    configureLayout();
-    renderView(currentIndex);
-    window.addEventListener("resize", handleResize);
-    if (window.ResizeObserver) {
-      resizeObserver = new window.ResizeObserver(handleResize);
-      resizeObserver.observe(bookElement);
-    }
-
-    scrollTrigger = window.ScrollTrigger.create({
-      trigger: book,
-      start: "top top",
-      end: "90% bottom",
-      onRefresh(self) {
-        scrollProgress = self.progress;
-        syncToScroll();
-      },
-      onUpdate(self) {
-        scrollProgress = self.progress;
-        syncToScroll();
-      },
-    });
-
-    return () => {
-      active = false;
-      destroyCurated();
-      scrollTrigger?.kill();
-      resizeObserver?.disconnect();
-      window.removeEventListener("resize", handleResize);
-      activeSheet?.remove();
-      stage.remove();
-      placeholders.forEach((placeholder, index) => {
-        if (placeholder.parentNode) placeholder.replaceWith(pages[index]);
-        else bookElement.append(pages[index]);
-      });
-      pages.forEach((page, index) => {
-        const originalStyle = originalPageStyles[index];
-        if (originalStyle === null) page.removeAttribute("style");
-        else page.setAttribute("style", originalStyle);
-      });
-      bookElement.style.position = originalPosition;
-    };
-  });
-
-  return () => {
-    cleanups.reverse().forEach((cleanup) => cleanup());
-  };
-}
-
 function initScrollAnimations(container) {
   if (!container) return () => {};
 
@@ -5808,6 +5466,391 @@ function initCustomCursor() {
   return () => {
     media.removeEventListener("change", handleBreakpoint);
     destroyCursor();
+  };
+}
+
+/*
+GSAP and ScrollTrigger must be loaded before index.js.
+
+Webflow HTML:
+<section data-flipbook>
+  <div data-flipbook-sticky>
+    <div data-flipbook-book>
+      <div data-flipbook-page>Page 1</div>
+      <div data-flipbook-page>Page 2</div>
+      <div data-flipbook-page>Page 3</div>
+      <div data-flipbook-page>Page 4</div>
+    </div>
+  </div>
+</section>
+
+CSS:
+[data-flipbook] {
+  min-height: 400vh;
+  position: relative;
+}
+[data-flipbook-sticky] {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: 100vh;
+  padding-block: 1.5em;
+  position: sticky;
+  top: 0;
+}
+[data-flipbook-book] {
+  grid-column: 1 / -1;
+  height: 100%;
+  min-width: 0;
+  position: relative;
+  width: 100%;
+}
+[data-flipbook-page] {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  width: 100%;
+}
+*/
+function initFlipbook(root) {
+  const books = [
+    ...(root.matches?.("[data-flipbook]") ? [root] : []),
+    ...root.querySelectorAll("[data-flipbook]"),
+  ];
+
+  if (!books.length) return () => {};
+
+  if (!window.gsap) {
+    console.error("GSAP is not available for the flipbook.");
+    return () => {};
+  }
+
+  if (!window.ScrollTrigger) {
+    console.error("ScrollTrigger is not available for the flipbook.");
+    return () => {};
+  }
+
+  const gsapApi = window.gsap;
+  const cleanups = books.map((book) => {
+    const bookElement = book.querySelector("[data-flipbook-book]");
+    const stickyStage = book.querySelector("[data-flipbook-sticky]");
+    const pages = bookElement
+      ? Array.from(bookElement.querySelectorAll("[data-flipbook-page]"))
+      : [];
+
+    if (!bookElement || !stickyStage || pages.length < 2) {
+      console.warn("Flipbook stage, book element, or pages were not found.");
+      return () => {};
+    }
+
+    const hasCuratedItem = (page) =>
+      page.matches('[data-curated="item"]') ||
+      Boolean(page.querySelector('[data-curated="item"]'));
+
+    const curatedPageItems = pages.flatMap((page) => {
+      const items = [
+        ...(page.matches('[data-curated="item"]') ? [page] : []),
+        ...page.querySelectorAll('[data-curated="item"]'),
+      ];
+
+      return items.flatMap((item) => {
+        const wrapper = item.closest('[data-curated="wrapper"]');
+        return wrapper ? [{ item, page, wrapper }] : [];
+      });
+    });
+
+    const bounds = bookElement.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) {
+      console.warn("Flipbook has no measurable dimensions.");
+      return () => {};
+    }
+
+    const originalPosition = bookElement.style.position;
+    const originalPageStyles = pages.map((page) => page.getAttribute("style"));
+    if (window.getComputedStyle(bookElement).position === "static") {
+      bookElement.style.position = "relative";
+    }
+
+    const placeholders = pages.map((page) => {
+      const placeholder = document.createComment("flipbook-page");
+      page.parentNode.insertBefore(placeholder, page);
+      page.remove();
+      return placeholder;
+    });
+
+    const stage = document.createElement("div");
+    stage.dataset.flipbookStage = "";
+    Object.assign(stage.style, {
+      columnGap: "1em",
+      display: "grid",
+      gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+      gridTemplateRows: "minmax(0, 1fr)",
+      inset: "0",
+      perspective: "1600px",
+      position: "absolute",
+      transformStyle: "preserve-3d",
+      zIndex: "0",
+    });
+
+    const createSide = (side, column) => {
+      const element = document.createElement("div");
+      element.dataset.flipbookSide = side;
+      Object.assign(element.style, {
+        gridColumn: String(column),
+        minHeight: "0",
+        minWidth: "0",
+        overflow: "hidden",
+        position: "relative",
+        zIndex: "1",
+      });
+      return element;
+    };
+
+    const leftSide = createSide("left", 1);
+    const rightSide = createSide("right", 2);
+    stage.append(leftSide, rightSide);
+    bookElement.append(stage);
+
+    let active = true;
+    let activeSheet = null;
+    let currentIndex = 0;
+    let isPortrait = bounds.width < 560;
+    let scrollProgress = 0;
+    let scrollTrigger = null;
+    let resizeObserver = null;
+    let destroyCurated = () => {};
+
+    const pagesPerTurn = () => (isPortrait ? 1 : 2);
+    const turnCount = () => Math.floor((pages.length - 1) / pagesPerTurn());
+
+    const configureLayout = () => {
+      stage.style.gridTemplateColumns = isPortrait
+        ? "minmax(0, 1fr)"
+        : "minmax(0, 1fr) minmax(0, 1fr)";
+      stage.style.columnGap = isPortrait ? "0" : "1em";
+      leftSide.style.display = isPortrait ? "none" : "block";
+      rightSide.style.gridColumn = isPortrait ? "1" : "2";
+    };
+
+    const mountPage = (side, page) => {
+      side.replaceChildren();
+      side.style.setProperty("overflow", "hidden");
+      if (!page) return;
+
+      if (hasCuratedItem(page)) {
+        side.style.setProperty("overflow", "visible", "important");
+      }
+      page.style.width = "100%";
+      page.style.height = "100%";
+      side.append(page);
+    };
+
+    const renderView = (index) => {
+      destroyCurated();
+      destroyCurated = () => {};
+
+      leftSide.replaceChildren();
+      rightSide.replaceChildren();
+
+      if (isPortrait) {
+        mountPage(rightSide, pages[index]);
+      } else {
+        mountPage(leftSide, pages[index]);
+        mountPage(rightSide, pages[index + 1]);
+      }
+
+      const curatedCleanups = curatedPageItems
+        .filter(({ page }) => page.isConnected)
+        .map(({ item, wrapper }) =>
+          initCurated(wrapper, {
+            includeFlipbookPages: true,
+            item,
+          }),
+        );
+      destroyCurated = () => {
+        curatedCleanups.reverse().forEach((cleanup) => cleanup());
+      };
+    };
+
+    const clonePageFace = (page) => {
+      const clone = page.cloneNode(true);
+      clone.setAttribute("aria-hidden", "true");
+      clone.style.pointerEvents = "none";
+      if (clone.id) clone.removeAttribute("id");
+      clone.querySelectorAll("[id]").forEach((element) => {
+        element.removeAttribute("id");
+      });
+      return clone;
+    };
+
+    const createSheet = (frontPage, backPage, direction) => {
+      const sheet = document.createElement("div");
+      sheet.dataset.flipbookSheet = "";
+      Object.assign(sheet.style, {
+        height: "100%",
+        position: "absolute",
+        top: "0",
+        transformStyle: "preserve-3d",
+        width: isPortrait ? "100%" : "50%",
+        zIndex: "10",
+      });
+
+      if (isPortrait) {
+        sheet.style.left = "0";
+        sheet.style.transformOrigin = "50% 50%";
+      } else if (direction > 0) {
+        sheet.style.left = "50%";
+        sheet.style.transformOrigin = "left center";
+      } else {
+        sheet.style.left = "0";
+        sheet.style.transformOrigin = "right center";
+      }
+
+      const createFace = (page, backFace, insetSide) => {
+        const face = document.createElement("div");
+        const allowOverflow = !backFace && hasCuratedItem(page);
+        Object.assign(face.style, {
+          backfaceVisibility: "hidden",
+          inset: "0",
+          overflow: allowOverflow ? "visible" : "hidden",
+          pointerEvents: "none",
+          position: "absolute",
+        });
+
+        const pageFrame = document.createElement("div");
+        Object.assign(pageFrame.style, {
+          bottom: "0",
+          left: insetSide === "left" && !isPortrait ? "0.5em" : "0",
+          overflow: allowOverflow ? "visible" : "hidden",
+          position: "absolute",
+          right: insetSide === "right" && !isPortrait ? "0.5em" : "0",
+          top: "0",
+        });
+        if (allowOverflow) {
+          face.style.setProperty("overflow", "visible", "important");
+          pageFrame.style.setProperty("overflow", "visible", "important");
+        }
+        if (backFace) face.style.transform = "rotateY(180deg)";
+        pageFrame.append(page);
+        face.append(pageFrame);
+        return face;
+      };
+
+      const frontInset = isPortrait || direction > 0 ? "left" : "right";
+      const backInset = isPortrait || direction > 0 ? "right" : "left";
+      const frontFace = createFace(frontPage, false, frontInset);
+      const backFace = createFace(clonePageFace(backPage), true, backInset);
+      sheet.append(frontFace, backFace);
+      stage.append(sheet);
+
+      return sheet;
+    };
+
+    const syncToScroll = () => {
+      const maxTurns = turnCount();
+      if (!active || !maxTurns) return;
+
+      const progress = gsapApi.utils.clamp(
+        0,
+        maxTurns,
+        scrollProgress * maxTurns,
+      );
+      const isComplete = progress >= maxTurns;
+      const turnIndex = Math.min(Math.floor(progress), maxTurns - 1);
+      const turnProgress = isComplete ? 0 : progress - turnIndex;
+      const nextIndex = isComplete
+        ? maxTurns * pagesPerTurn()
+        : turnIndex * pagesPerTurn();
+
+      if (currentIndex !== nextIndex || (turnProgress === 0 && activeSheet)) {
+        activeSheet?.remove();
+        activeSheet = null;
+        currentIndex = nextIndex;
+        renderView(currentIndex);
+      }
+
+      if (isComplete || turnProgress === 0) return;
+
+      const nextPageIndex = currentIndex + pagesPerTurn();
+      const frontPage = pages[isPortrait ? currentIndex : currentIndex + 1];
+      const backPage = pages[nextPageIndex];
+
+      if (!frontPage || !backPage) return;
+
+      if (!activeSheet) {
+        activeSheet = createSheet(frontPage, backPage, 1);
+
+        if (isPortrait) {
+          mountPage(rightSide, pages[nextPageIndex]);
+        } else {
+          mountPage(rightSide, pages[nextPageIndex + 1]);
+        }
+      }
+
+      gsapApi.set(activeSheet, {
+        rotationY: -180 * turnProgress,
+      });
+    };
+
+    const handleResize = () => {
+      const nextPortrait = bookElement.clientWidth < 560;
+      if (nextPortrait === isPortrait) return;
+
+      activeSheet?.remove();
+      activeSheet = null;
+      isPortrait = nextPortrait;
+      currentIndex = 0;
+      configureLayout();
+      renderView(currentIndex);
+      window.ScrollTrigger.refresh();
+      syncToScroll();
+    };
+
+    configureLayout();
+    renderView(currentIndex);
+    window.addEventListener("resize", handleResize);
+    if (window.ResizeObserver) {
+      resizeObserver = new window.ResizeObserver(handleResize);
+      resizeObserver.observe(bookElement);
+    }
+
+    scrollTrigger = window.ScrollTrigger.create({
+      trigger: book,
+      start: "top top",
+      end: "90% bottom",
+      onRefresh(self) {
+        scrollProgress = self.progress;
+        syncToScroll();
+      },
+      onUpdate(self) {
+        scrollProgress = self.progress;
+        syncToScroll();
+      },
+    });
+
+    return () => {
+      active = false;
+      destroyCurated();
+      scrollTrigger?.kill();
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", handleResize);
+      activeSheet?.remove();
+      stage.remove();
+      placeholders.forEach((placeholder, index) => {
+        if (placeholder.parentNode) placeholder.replaceWith(pages[index]);
+        else bookElement.append(pages[index]);
+      });
+      pages.forEach((page, index) => {
+        const originalStyle = originalPageStyles[index];
+        if (originalStyle === null) page.removeAttribute("style");
+        else page.setAttribute("style", originalStyle);
+      });
+      bookElement.style.position = originalPosition;
+    };
+  });
+
+  return () => {
+    cleanups.reverse().forEach((cleanup) => cleanup());
   };
 }
 
