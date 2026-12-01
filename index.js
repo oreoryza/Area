@@ -4262,7 +4262,6 @@ function initScrollAnimations(container) {
   // Hanya berjalan pada desktop (min-width: 992px)
   mm.add("(min-width: 992px)", () => {
     const desktopCleanups = [
-      initFlipbook(container),
       initDiagonalScroll(container),
       initPeopleItemAnimation(container),
       initServiceAccordion(container),
@@ -5953,7 +5952,7 @@ function initBarba() {
 
   let destroyCurrentPage = initPage(initialContainer);
   let destroyCurrentScrollAnimations = initScrollAnimations(initialContainer);
-  // let destroyCurrentFlipbook = initFlipbook(initialContainer);
+  let destroyCurrentFlipbook = initFlipbook(initialContainer);
   // let destroyCurrentGlobalDiagonalMarquee = initGlobalDiagonalMarquee();
 
   // BARBA INIT
@@ -6023,12 +6022,12 @@ function initBarba() {
               // Destroy old page
               destroyCurrentPage();
               destroyCurrentScrollAnimations();
-              // destroyCurrentFlipbook();
+              destroyCurrentFlipbook();
               // destroyCurrentGlobalDiagonalMarquee();
 
               destroyCurrentPage = () => {};
               destroyCurrentScrollAnimations = () => {};
-              // destroyCurrentFlipbook = () => {};
+              destroyCurrentFlipbook = () => {};
               // destroyCurrentGlobalDiagonalMarquee = () => {};
 
               // Update Webflow
@@ -6098,7 +6097,7 @@ function initBarba() {
           });
 
           destroyCurrentScrollAnimations = initScrollAnimations(next.container);
-          // destroyCurrentFlipbook = initFlipbook(next.container);
+          destroyCurrentFlipbook = initFlipbook(next.container);
           // destroyCurrentGlobalDiagonalMarquee = initGlobalDiagonalMarquee();
 
           // Update Lenis dimensions
