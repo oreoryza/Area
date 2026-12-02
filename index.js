@@ -2446,7 +2446,8 @@ function initSectionOverlapFull(scope = document) {
     if (!previousSection) return;
 
     const overlapTarget =
-      previousSection.querySelector(".how-sticky") || previousSection;
+      previousSection.querySelector(".how-sticky, .cs-wrap") ||
+      previousSection;
     let overlay = Array.from(previousSection.children).find((child) =>
       child.classList.contains("dark-section-overlay"),
     );
