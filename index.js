@@ -6341,6 +6341,10 @@ function initBarba() {
   let destroyCurrentFlipbook = initFlipbook(initialContainer);
   // let destroyCurrentGlobalDiagonalMarquee = initGlobalDiagonalMarquee();
 
+  lenis?.resize();
+  fixedScrollbar?.update();
+  ScrollTrigger?.refresh();
+
   // BARBA INIT
 
   barba.init({
