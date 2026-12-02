@@ -413,6 +413,8 @@ function animatePreload(root) {
         pointerEvents: "none",
       });
 
+      lenisInstance?.resize();
+      window.ScrollTrigger?.refresh();
       lenisInstance?.start();
     },
   });
