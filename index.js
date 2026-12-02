@@ -2432,8 +2432,12 @@ function initSectionOverlapFull(scope = document) {
   const gsapApi = window.gsap;
   const scrollTriggerApi = window.ScrollTrigger;
   const overlapSections = [
-    ...(scope.matches?.("[data-overlap-previous]") ? [scope] : []),
-    ...scope.querySelectorAll("[data-overlap-previous]"),
+    ...(scope.matches?.("[data-overlap-full], [data-overlap-previous]")
+      ? [scope]
+      : []),
+    ...scope.querySelectorAll(
+      "[data-overlap-full], [data-overlap-previous]",
+    ),
   ];
   const cleanups = [];
 
@@ -2443,9 +2447,16 @@ function initSectionOverlapFull(scope = document) {
 
     const overlapTarget =
       previousSection.querySelector(".how-sticky") || previousSection;
-    const overlay = document.createElement("div");
-    overlay.className = "g_section-overlay";
-    previousSection.appendChild(overlay);
+    let overlay = Array.from(previousSection.children).find((child) =>
+      child.classList.contains("dark-section-overlay"),
+    );
+    const createdOverlay = !overlay;
+
+    if (createdOverlay) {
+      overlay = document.createElement("div");
+      overlay.className = "dark-section-overlay";
+      previousSection.appendChild(overlay);
+    }
 
     const originalOverlapStyle = overlapSection.getAttribute("style");
     const originalPreviousStyle = previousSection.getAttribute("style");
@@ -2456,7 +2467,6 @@ function initSectionOverlapFull(scope = document) {
     const originalOverlayStyle = overlay.getAttribute("style");
     const originalOverlapZIndex = overlapSection.style.zIndex;
     const originalPreviousZIndex = previousSection.style.zIndex;
-    const offset = () => window.innerHeight / 4;
 
     gsapApi.set(overlay, { opacity: 0 });
 
@@ -2473,7 +2483,7 @@ function initSectionOverlapFull(scope = document) {
       scrollTrigger: {
         trigger: overlapSection,
         start: "top bottom",
-        end: () => `bottom+=${offset()}px top`,
+        end: "top top",
         scrub: true,
         invalidateOnRefresh: true,
         onEnter: () => setLayerOrder(true),
@@ -2485,14 +2495,14 @@ function initSectionOverlapFull(scope = document) {
 
     timeline
       .to(overlapTarget, {
-        y: offset,
+        y: () => window.innerHeight,
         rotate: 0.001,
         ease: "none",
       })
       .to(
         overlay,
         {
-          opacity: 0.5,
+          opacity: 1,
           ease: "none",
         },
         0,
@@ -2525,9 +2535,8 @@ function initSectionOverlapFull(scope = document) {
       if (originalOverlayStyle === null) overlay.removeAttribute("style");
       else overlay.setAttribute("style", originalOverlayStyle);
 
-      overlay.remove();
+      if (createdOverlay) overlay.remove();
     });
-
   });
 
   scrollTriggerApi.refresh();
