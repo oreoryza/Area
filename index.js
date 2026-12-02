@@ -2430,6 +2430,7 @@ function initSectionOverlapFull(root = document) {
   }
 
   const gsapApi = window.gsap;
+  const scrollTriggerApi = window.ScrollTrigger;
   const cleanups = [];
   const sectionElements = gsapApi.utils.toArray(
     root.querySelectorAll("[data-overlap-full]"),
