@@ -2423,7 +2423,7 @@ function initGlobalParallax(root) {
   };
 }
 
-function initSectionOverlapPrev(scope = document) {
+function initSectionOverlapFull(scope = document) {
   if (!window.gsap || !window.ScrollTrigger) {
     console.error("GSAP and ScrollTrigger are required for section overlap.");
     return () => {};
@@ -6238,7 +6238,7 @@ function initPage(container) {
       const desktopCleanups = [
         initHeroStudioMouseMove(container),
         initServicesTrail(container),
-        initSectionOverlapPrev(container),
+        initSectionOverlapFull(container),
         initWorkHover(container),
         initWorkCategoryHover(container),
       ];
