@@ -1422,92 +1422,12 @@ function initDisciplinesRunning(root) {
 // Registry agar satu rail tidak diinisialisasi berulang kali.
 const disciplineRailCleanups = new WeakMap();
 
-function randomScrambleCharacter(char) {
-  const upperChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  const lowerChars = "abcdefghijklmnopqrstuvwxyz";
-  const numberChars = "0123456789";
-  const pool = /\p{Lu}/u.test(char)
-    ? upperChars
-    : /\p{N}/u.test(char)
-      ? numberChars
-      : lowerChars;
-
-  return pool[Math.floor(Math.random() * pool.length)];
-}
-
-function createScrambleTextTimeline(element, targetText, onComplete) {
-  const text = String(targetText ?? "");
-  const chars = Array.from(text);
-  const charOrder = new Map();
-
-  chars.forEach((char, index) => {
-    if (/[\p{L}\p{N}]/u.test(char)) {
-      charOrder.set(index, charOrder.size);
-    }
-  });
-
-  const totalChars = charOrder.size;
-
-  if (!totalChars) {
-    element.textContent = text;
-    onComplete?.();
-    return null;
-  }
-
-  const resolveState = { progress: 0 };
-
-  const renderScramble = () => {
-    element.textContent = chars
-      .map((char, index) =>
-        charOrder.has(index) ? randomScrambleCharacter(char) : char,
-      )
-      .join("");
-  };
-
-  const renderResolve = () => {
-    const revealed = Math.floor(resolveState.progress * totalChars);
-
-    element.textContent = chars
-      .map((char, index) => {
-        if (!charOrder.has(index)) return char;
-
-        return charOrder.get(index) < revealed
-          ? char
-          : randomScrambleCharacter(char);
-      })
-      .join("");
-  };
-
-  renderScramble();
-
-  const scrambleState = { value: 0 };
-  const timeline = gsap.timeline({
-    onComplete: () => {
-      element.textContent = text;
-      onComplete?.();
-    },
-  });
-
-  timeline.to(scrambleState, {
-    value: 1,
-    duration: 0.25,
-    ease: "none",
-    onUpdate: renderScramble,
-  });
-  timeline.to(resolveState, {
-    progress: 1,
-    duration: 0.65,
-    ease: "power2.out",
-    onUpdate: renderResolve,
-  });
-
-  return timeline;
-}
-
-function addScrambleTextSequence({
+function addSplitTextSequence({
   target,
   sources = [],
+  splitInstances = [],
   cleanups = [],
+  duration = 0.8,
 }) {
   const validSources = Array.from(sources || [])
     .filter((source) => source?.nodeType === 1)
@@ -1519,8 +1439,11 @@ function addScrambleTextSequence({
   if (!parent) return null;
 
   const originalHTML = target.innerHTML;
-  const originalTargetStyle = target.getAttribute("style");
-  const originalParentStyle = parent.getAttribute("style");
+  const originalOpacity = target.style.opacity;
+
+  // =================================
+  // MEASURE TARGET
+  // =================================
 
   target.innerHTML = validSources[0].innerHTML;
 
@@ -1533,8 +1456,6 @@ function addScrambleTextSequence({
 
   if (!targetRect.width) {
     target.innerHTML = originalHTML;
-    if (originalParentStyle === null) parent.removeAttribute("style");
-    else parent.setAttribute("style", originalParentStyle);
     return null;
   }
 
@@ -1543,88 +1464,272 @@ function addScrambleTextSequence({
     parentRect.top -
     parent.clientTop +
     parent.scrollTop;
+
   const left =
     targetRect.left -
     parentRect.left -
     parent.clientLeft +
     parent.scrollLeft;
-  const layer = target.cloneNode(false);
 
-  layer.textContent = validSources[0].textContent || "";
-  layer.removeAttribute("id");
-  layer.removeAttribute("data-fd-text");
-  layer.removeAttribute("data-fd-head");
-  layer.setAttribute("aria-hidden", "true");
+  // =================================
+  // CREATE ISOLATED LAYERS
+  // =================================
 
-  gsap.set(layer, {
-    position: "absolute",
-    top,
-    left,
-    width: targetRect.width,
-    boxSizing: "border-box",
-    margin: 0,
-    pointerEvents: "none",
-    autoAlpha: 0,
-    zIndex: 0,
+  const layers = [];
+
+  validSources.forEach((source) => {
+    const element = target.cloneNode(false);
+
+    element.innerHTML = source.innerHTML;
+
+    element.removeAttribute("id");
+    element.removeAttribute("data-fd-text");
+    element.removeAttribute("data-fd-head");
+
+    element.setAttribute("aria-hidden", "true");
+
+    // Hide before inserting into DOM.
+    gsap.set(element, {
+      position: "absolute",
+      top,
+      left,
+      width: targetRect.width,
+      boxSizing: "border-box",
+      margin: 0,
+      pointerEvents: "none",
+      autoAlpha: 0,
+      zIndex: 0,
+    });
+
+    parent.appendChild(element);
+
+    const split = new SplitText(element, {
+      type: "lines",
+    });
+
+    splitInstances.push(split);
+
+    gsap.set(split.lines, {
+      yPercent: 100,
+      opacity: 0,
+    });
+
+    layers.push({
+      element,
+      lines: split.lines,
+    });
   });
 
-  parent.appendChild(layer);
-  gsap.set(target, { opacity: 0 });
+  // Target remains in document flow as invisible anchor.
+  gsap.set(target, {
+    opacity: 0,
+  });
 
-  const texts = validSources.map((source) => source.textContent || "");
+  const allLines = layers.flatMap(({ lines }) => lines);
+
+  // =================================
+  // TRANSITION STATE
+  // =================================
+
+  const visible = layers.map(() => false);
+
   let currentIndex = -1;
   let transitionTween = null;
   let destroyed = false;
+
+  const setLayerVisible = (index, show) => {
+    if (index < 0 || !layers[index]) return;
+
+    if (visible[index] === show) return;
+
+    visible[index] = show;
+
+    gsap.set(layers[index].element, {
+      autoAlpha: show ? 1 : 0,
+    });
+  };
+
+  // =================================
+  // ANIMATE TO STAGE
+  // =================================
 
   const animateToStage = (requestedIndex) => {
     if (destroyed) return;
 
     const requested = Number(requestedIndex);
+
     const index =
       Number.isFinite(requested) && requested >= 0
-        ? Math.min(Math.floor(requested), texts.length - 1)
+        ? Math.min(
+            Math.floor(requested),
+            layers.length - 1
+          )
         : -1;
 
     if (index === currentIndex) return;
 
-    currentIndex = index;
-    transitionTween?.kill();
-    transitionTween = null;
+    const previousIndex = currentIndex;
 
-    if (index < 0) {
-      transitionTween = gsap.to(layer, {
-        autoAlpha: 0,
-        duration: 0.15,
-        ease: "power2.out",
-        overwrite: "auto",
+    const direction = index > previousIndex ? 1 : -1;
+
+    // Stop previous transition without resetting
+    // the current transform positions.
+    if (transitionTween) {
+      transitionTween.kill();
+      transitionTween = null;
+    }
+
+    gsap.killTweensOf(allLines);
+
+    // Restore previous destination if necessary.
+    if (
+      previousIndex >= 0 &&
+      !visible[previousIndex]
+    ) {
+      gsap.set(layers[previousIndex].lines, {
+        yPercent: 0,
+        opacity: 1,
       });
+
+      setLayerVisible(previousIndex, true);
+    }
+
+    // Prepare incoming layer.
+    // If it was already visible from a previous
+    // interrupted transition, preserve its position.
+    if (index >= 0 && !visible[index]) {
+      gsap.set(layers[index].lines, {
+        yPercent: direction > 0 ? 100 : -100,
+        opacity: 0,
+      });
+
+      setLayerVisible(index, true);
+    }
+
+    // All visible layers except the incoming one
+    // must leave the screen.
+    const exitingIndices = layers
+      .map((_, i) => i)
+      .filter((i) => visible[i] && i !== index);
+
+    // Incoming layer always stays above outgoing layers.
+    exitingIndices.forEach((i) => {
+      gsap.set(layers[i].element, {
+        zIndex: i + 1,
+      });
+    });
+
+    if (index >= 0) {
+      gsap.set(layers[index].element, {
+        zIndex: 100,
+      });
+    }
+
+    const exitY =
+      index < 0
+        ? 100
+        : direction > 0
+          ? -100
+          : 100;
+
+    const exitLines = exitingIndices.flatMap(
+      (i) => layers[i].lines
+    );
+
+    const incomingLines =
+      index >= 0 ? layers[index].lines : [];
+
+    // Handle empty layers safely.
+    if (!exitLines.length && !incomingLines.length) {
+      exitingIndices.forEach((i) => {
+        setLayerVisible(i, false);
+      });
+
+      currentIndex = index;
       return;
     }
 
-    gsap.set(layer, { autoAlpha: 1 });
+    // =================================
+    // SINGLE TRANSITION TIMELINE
+    // =================================
 
     let tween;
-    tween = createScrambleTextTimeline(layer, texts[index], () => {
-      if (transitionTween === tween) transitionTween = null;
+
+    tween = gsap.timeline({
+      onComplete: () => {
+        // Remove outgoing layers only after
+        // their exit animation has completed.
+        exitingIndices.forEach((i) => {
+          setLayerVisible(i, false);
+        });
+
+        if (index >= 0) {
+          gsap.set(layers[index].lines, {
+            yPercent: 0,
+            opacity: 1,
+          });
+
+          setLayerVisible(index, true);
+        }
+
+        if (transitionTween === tween) {
+          transitionTween = null;
+        }
+      },
     });
+
+    if (exitLines.length) {
+      tween.to(
+        exitLines,
+        {
+          yPercent: exitY,
+          opacity: 0,
+          duration,
+          stagger: 0.04,
+          ease: "power2.out",
+        },
+        0
+      );
+    }
+
+    if (incomingLines.length) {
+      tween.to(
+        incomingLines,
+        {
+          yPercent: 0,
+          opacity: 1,
+          duration,
+          stagger: 0.04,
+          ease: "power2.out",
+        },
+        0
+      );
+    }
+
     transitionTween = tween;
+
+    currentIndex = index;
   };
+
+  // =================================
+  // CLEANUP
+  // =================================
 
   cleanups.push(() => {
     if (destroyed) return;
 
     destroyed = true;
+
     transitionTween?.kill();
-    gsap.killTweensOf(layer);
-    layer.remove();
+
+    gsap.killTweensOf(allLines);
+
+    layers.forEach(({ element }) => {
+      element.remove();
+    });
+
     target.innerHTML = originalHTML;
-
-    if (originalTargetStyle === null)
-      target.removeAttribute("style");
-    else target.setAttribute("style", originalTargetStyle);
-
-    if (originalParentStyle === null) parent.removeAttribute("style");
-    else parent.setAttribute("style", originalParentStyle);
+    target.style.opacity = originalOpacity;
   });
 
   return animateToStage;
@@ -1838,7 +1943,6 @@ function initDisciplineScroll(root = document) {
       headTargets.forEach((el) => {
         const split = new SplitText(el, {
           type: "lines",
-          mask: "lines",
         });
 
         splitInstances.push(split);
@@ -1869,7 +1973,6 @@ function initDisciplineScroll(root = document) {
 
         const split = new SplitText(el, {
           type: "lines",
-          mask: "lines",
         });
 
         splitInstances.push(split);
@@ -1883,10 +1986,12 @@ function initDisciplineScroll(root = document) {
 
       gsap.set(headLines, {
         yPercent: 0,
+        opacity: 1,
       });
 
       gsap.set(textLines, {
         yPercent: 100,
+        opacity: 0,
       });
 
       // =================================
@@ -2008,10 +2113,12 @@ function initDisciplineScroll(root = document) {
       // =================================
 
       validTextSequences.forEach(({ target, sources }) => {
-        const animateToStage = addScrambleTextSequence({
+        const animateToStage = addSplitTextSequence({
           target,
           sources,
+          splitInstances,
           cleanups: sequenceCleanups,
+          duration: 0.8,
         });
 
         if (animateToStage) {
@@ -2053,7 +2160,9 @@ function initDisciplineScroll(root = document) {
           if (headLines.length) {
             headTween = gsap.to(headLines, {
               yPercent: stage > 0 ? -100 : 0,
+              opacity: stage > 0 ? 0 : 1,
               duration: 0.5,
+              stagger: 0.04,
               ease: "power2.out",
               overwrite: "auto",
             });
@@ -2065,8 +2174,10 @@ function initDisciplineScroll(root = document) {
           if (textLines.length) {
             textTween = gsap.to(textLines, {
               yPercent: stage > 0 ? 0 : 100,
+              opacity: stage > 0 ? 1 : 0,
               duration: 0.5,
               delay: 0.5,
+              stagger: 0.04,
               ease: "power2.out",
               overwrite: "auto",
             });
@@ -4554,6 +4665,24 @@ function initWorkHover(root = document) {
     const textElements = new Map();
     const textTweens = new Map();
 
+    // SCRAMBLE CHARACTERS
+
+    const upperChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const lowerChars = "abcdefghijklmnopqrstuvwxyz";
+    const numberChars = "0123456789";
+
+    function randomChar(char) {
+      let pool = lowerChars;
+
+      if (/\p{Lu}/u.test(char)) {
+        pool = upperChars;
+      } else if (/\p{N}/u.test(char)) {
+        pool = numberChars;
+      }
+
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
     // INIT TEXT
 
     items.forEach((item) => {
@@ -4569,19 +4698,81 @@ function initWorkHover(root = document) {
     function scrambleText(element) {
       const original = textElements.get(element);
 
-      if (!textElements.has(element)) return;
+      if (!original) return;
 
+      // Kill previous animation
       textTweens.get(element)?.kill();
-      textTweens.delete(element);
 
-      let timeline = null;
-      timeline = createScrambleTextTimeline(element, original, () => {
-        if (textTweens.get(element) === timeline) {
-          textTweens.delete(element);
+      const chars = Array.from(original);
+
+      // Track letters and numbers only
+      const charOrder = new Map();
+
+      chars.forEach((char, index) => {
+        if (/[\p{L}\p{N}]/u.test(char)) {
+          charOrder.set(index, charOrder.size);
         }
       });
 
-      if (timeline) textTweens.set(element, timeline);
+      const totalChars = charOrder.size;
+
+      if (!totalChars) return;
+
+      const scrambleState = { value: 0 };
+      const resolveState = { progress: 0 };
+
+      // RANDOM SCRAMBLE
+
+      function renderScramble() {
+        element.textContent = chars
+          .map((char, index) => {
+            return charOrder.has(index) ? randomChar(char) : char;
+          })
+          .join("");
+      }
+
+      // RESOLVE TO ORIGINAL TEXT
+
+      function renderResolve() {
+        const revealed = Math.floor(resolveState.progress * totalChars);
+
+        element.textContent = chars
+          .map((char, index) => {
+            if (!charOrder.has(index)) return char;
+
+            const order = charOrder.get(index);
+
+            return order < revealed ? char : randomChar(char);
+          })
+          .join("");
+      }
+
+      // TIMELINE
+
+      const timeline = gsap.timeline({
+        onComplete: () => {
+          element.textContent = original;
+          textTweens.delete(element);
+        },
+      });
+
+      // Scramble phase
+      timeline.to(scrambleState, {
+        value: 1,
+        duration: 0.25,
+        ease: "none",
+        onUpdate: renderScramble,
+      });
+
+      // Resolve phase
+      timeline.to(resolveState, {
+        progress: 1,
+        duration: 0.65,
+        ease: "power2.out",
+        onUpdate: renderResolve,
+      });
+
+      textTweens.set(element, timeline);
     }
 
     // HOVER ITEM
