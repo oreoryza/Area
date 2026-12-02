@@ -2441,12 +2441,18 @@ function initSectionOverlapPrev(scope = document) {
     const previousSection = overlapSection.previousElementSibling;
     if (!previousSection) return;
 
+    const overlapTarget =
+      previousSection.querySelector(".how-sticky") || previousSection;
     const overlay = document.createElement("div");
     overlay.className = "g_section-overlay";
     previousSection.appendChild(overlay);
 
     const originalOverlapStyle = overlapSection.getAttribute("style");
     const originalPreviousStyle = previousSection.getAttribute("style");
+    const originalOverlapTargetStyle =
+      overlapTarget === previousSection
+        ? originalPreviousStyle
+        : overlapTarget.getAttribute("style");
     const originalOverlayStyle = overlay.getAttribute("style");
     const originalOverlapZIndex = overlapSection.style.zIndex;
     const originalPreviousZIndex = previousSection.style.zIndex;
@@ -2478,7 +2484,7 @@ function initSectionOverlapPrev(scope = document) {
     });
 
     timeline
-      .to(previousSection, {
+      .to(overlapTarget, {
         y: offset,
         rotate: 0.001,
         ease: "none",
@@ -2495,11 +2501,22 @@ function initSectionOverlapPrev(scope = document) {
     cleanups.push(() => {
       timeline.scrollTrigger?.kill();
       timeline.kill();
-      gsapApi.killTweensOf([overlapSection, previousSection, overlay]);
+      gsapApi.killTweensOf([
+        overlapSection,
+        previousSection,
+        overlapTarget,
+        overlay,
+      ]);
 
       if (originalOverlapStyle === null)
         overlapSection.removeAttribute("style");
       else overlapSection.setAttribute("style", originalOverlapStyle);
+
+      if (overlapTarget !== previousSection) {
+        if (originalOverlapTargetStyle === null)
+          overlapTarget.removeAttribute("style");
+        else overlapTarget.setAttribute("style", originalOverlapTargetStyle);
+      }
 
       if (originalPreviousStyle === null)
         previousSection.removeAttribute("style");
