@@ -2421,9 +2421,7 @@ function initGlobalParallax(root) {
   };
 }
 
-const initializedOverlapSections = new WeakSet();
-
-function initSectionOverlapFull(root = document) {
+function initSectionOverlapPrev(scope = document) {
   if (!window.gsap || !window.ScrollTrigger) {
     console.error("GSAP and ScrollTrigger are required for section overlap.");
     return () => {};
@@ -2431,48 +2429,32 @@ function initSectionOverlapFull(root = document) {
 
   const gsapApi = window.gsap;
   const scrollTriggerApi = window.ScrollTrigger;
+  const overlapSections = [
+    ...(scope.matches?.("[data-overlap-previous]") ? [scope] : []),
+    ...scope.querySelectorAll("[data-overlap-previous]"),
+  ];
   const cleanups = [];
-  const sectionElements = gsapApi.utils.toArray(
-    root.querySelectorAll("[data-overlap-full]"),
-  );
 
-  sectionElements.forEach((overlapSection) => {
-    if (initializedOverlapSections.has(overlapSection)) return;
-
+  overlapSections.forEach((overlapSection) => {
     const previousSection = overlapSection.previousElementSibling;
     if (!previousSection) return;
 
-    const overlapTarget =
-      previousSection.querySelector(".how-sticky") || previousSection;
+    const overlay = document.createElement("div");
+    overlay.className = "g_section-overlay";
+    previousSection.appendChild(overlay);
 
-    initializedOverlapSections.add(overlapSection);
-
-    let overlay = previousSection.querySelector(
-      ":root > .dark-section-overlay",
-    );
-    const createdOverlay = !overlay;
-
-    if (createdOverlay) {
-      overlay = document.createElement("div");
-      overlay.className = "dark-section-overlay";
-      previousSection.appendChild(overlay);
-    }
-
-    const originalSectionStyle = overlapSection.getAttribute("style");
+    const originalOverlapStyle = overlapSection.getAttribute("style");
     const originalPreviousStyle = previousSection.getAttribute("style");
-    const originalOverlapTargetStyle =
-      overlapTarget === previousSection
-        ? originalPreviousStyle
-        : overlapTarget.getAttribute("style");
     const originalOverlayStyle = overlay.getAttribute("style");
-    const originalSectionZIndex = overlapSection.style.zIndex;
+    const originalOverlapZIndex = overlapSection.style.zIndex;
     const originalPreviousZIndex = previousSection.style.zIndex;
+    const offset = () => window.innerHeight / 4;
 
     gsapApi.set(overlay, { opacity: 0 });
 
     const setLayerOrder = (isOverlapping) => {
       gsapApi.set(overlapSection, {
-        zIndex: isOverlapping ? 5 : originalSectionZIndex || "auto",
+        zIndex: isOverlapping ? 5 : originalOverlapZIndex || "auto",
       });
       gsapApi.set(previousSection, {
         zIndex: isOverlapping ? 4 : originalPreviousZIndex || "auto",
@@ -2483,7 +2465,7 @@ function initSectionOverlapFull(root = document) {
       scrollTrigger: {
         trigger: overlapSection,
         start: "top bottom",
-        end: "top top",
+        end: () => `bottom+=${offset()}px top`,
         scrub: true,
         invalidateOnRefresh: true,
         onEnter: () => setLayerOrder(true),
@@ -2494,15 +2476,15 @@ function initSectionOverlapFull(root = document) {
     });
 
     timeline
-      .to(overlapTarget, {
-        y: () => window.innerHeight,
+      .to(previousSection, {
+        y: offset,
         rotate: 0.001,
         ease: "none",
       })
       .to(
         overlay,
         {
-          opacity: 1,
+          opacity: 0.5,
           ease: "none",
         },
         0,
@@ -2511,22 +2493,11 @@ function initSectionOverlapFull(root = document) {
     cleanups.push(() => {
       timeline.scrollTrigger?.kill();
       timeline.kill();
-      gsapApi.killTweensOf([
-        overlapSection,
-        previousSection,
-        overlapTarget,
-        overlay,
-      ]);
+      gsapApi.killTweensOf([overlapSection, previousSection, overlay]);
 
-      if (originalSectionStyle === null)
+      if (originalOverlapStyle === null)
         overlapSection.removeAttribute("style");
-      else overlapSection.setAttribute("style", originalSectionStyle);
-
-      if (overlapTarget !== previousSection) {
-        if (originalOverlapTargetStyle === null)
-          overlapTarget.removeAttribute("style");
-        else overlapTarget.setAttribute("style", originalOverlapTargetStyle);
-      }
+      else overlapSection.setAttribute("style", originalOverlapStyle);
 
       if (originalPreviousStyle === null)
         previousSection.removeAttribute("style");
@@ -2535,9 +2506,9 @@ function initSectionOverlapFull(root = document) {
       if (originalOverlayStyle === null) overlay.removeAttribute("style");
       else overlay.setAttribute("style", originalOverlayStyle);
 
-      if (createdOverlay) overlay.remove();
-      initializedOverlapSections.delete(overlapSection);
+      overlay.remove();
     });
+
   });
 
   scrollTriggerApi.refresh();
@@ -6245,17 +6216,17 @@ function initPage(container) {
     cleanups.push(initWorkLayoutToggle(container));
 
     mm.add("(min-width: 992px)", () => {
-      cleanups.push(initHeroStudioMouseMove(container));
-      cleanups.push(initServicesTrail(container));
-      cleanups.push(initSectionOverlapFull(container));
-      const workHoverCleanup = initWorkHover(container);
-      if (workHoverCleanup) {
-        cleanups.push(workHoverCleanup);
-      }
-      const workCategoryHoverCleanup = initWorkCategoryHover(container);
-      if (workCategoryHoverCleanup) {
-        cleanups.push(workCategoryHoverCleanup);
-      }
+      const desktopCleanups = [
+        initHeroStudioMouseMove(container),
+        initServicesTrail(container),
+        initSectionOverlapPrev(container),
+        initWorkHover(container),
+        initWorkCategoryHover(container),
+      ];
+
+      return () => {
+        desktopCleanups.reverse().forEach((cleanup) => cleanup?.());
+      };
     });
 
     // ADD MORE ANIMATIONS HERE
@@ -6268,6 +6239,7 @@ function initPage(container) {
       cleanup();
     });
 
+    mm.revert();
     ctx.revert();
   };
 }
