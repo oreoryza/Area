@@ -2430,7 +2430,6 @@ function initSectionOverlapFull(root = document) {
   }
 
   const gsapApi = window.gsap;
-  const scrollTriggerApi = window.ScrollTrigger;
   const cleanups = [];
   const sectionElements = gsapApi.utils.toArray(
     root.querySelectorAll("[data-overlap-full]"),
@@ -2463,6 +2462,15 @@ function initSectionOverlapFull(root = document) {
 
     gsapApi.set(overlay, { opacity: 0 });
 
+    const setLayerOrder = (isOverlapping) => {
+      gsapApi.set(overlapSection, {
+        zIndex: isOverlapping ? 5 : originalSectionZIndex || "auto",
+      });
+      gsapApi.set(previousSection, {
+        zIndex: isOverlapping ? 4 : originalPreviousZIndex || "auto",
+      });
+    };
+
     const timeline = gsapApi.timeline({
       scrollTrigger: {
         trigger: overlapSection,
@@ -2470,6 +2478,10 @@ function initSectionOverlapFull(root = document) {
         end: "top top",
         scrub: true,
         invalidateOnRefresh: true,
+        onEnter: () => setLayerOrder(true),
+        onEnterBack: () => setLayerOrder(true),
+        onLeaveBack: () => setLayerOrder(false),
+        onRefresh: (self) => setLayerOrder(self.progress > 0),
       },
     });
 
@@ -2488,28 +2500,9 @@ function initSectionOverlapFull(root = document) {
         0,
       );
 
-    const zIndexTrigger = scrollTriggerApi.create({
-      trigger: overlapSection,
-      start: "top bottom",
-      end: "top top",
-      onEnter: () => {
-        gsapApi.set(overlapSection, { zIndex: 5 });
-        gsapApi.set(previousSection, { zIndex: 4 });
-      },
-      onLeaveBack: () => {
-        gsapApi.set(overlapSection, {
-          zIndex: originalSectionZIndex || "auto",
-        });
-        gsapApi.set(previousSection, {
-          zIndex: originalPreviousZIndex || "auto",
-        });
-      },
-    });
-
     cleanups.push(() => {
       timeline.scrollTrigger?.kill();
       timeline.kill();
-      zIndexTrigger.kill();
       gsapApi.killTweensOf([overlapSection, previousSection, overlay]);
 
       if (originalSectionStyle === null)
