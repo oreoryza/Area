@@ -2442,6 +2442,9 @@ function initSectionOverlapFull(root = document) {
     const previousSection = overlapSection.previousElementSibling;
     if (!previousSection) return;
 
+    const overlapTarget =
+      previousSection.querySelector(".how-sticky") || previousSection;
+
     initializedOverlapSections.add(overlapSection);
 
     let overlay = previousSection.querySelector(
@@ -2457,6 +2460,10 @@ function initSectionOverlapFull(root = document) {
 
     const originalSectionStyle = overlapSection.getAttribute("style");
     const originalPreviousStyle = previousSection.getAttribute("style");
+    const originalOverlapTargetStyle =
+      overlapTarget === previousSection
+        ? originalPreviousStyle
+        : overlapTarget.getAttribute("style");
     const originalOverlayStyle = overlay.getAttribute("style");
     const originalSectionZIndex = overlapSection.style.zIndex;
     const originalPreviousZIndex = previousSection.style.zIndex;
@@ -2487,7 +2494,7 @@ function initSectionOverlapFull(root = document) {
     });
 
     timeline
-      .to(previousSection, {
+      .to(overlapTarget, {
         y: () => window.innerHeight,
         rotate: 0.001,
         ease: "none",
@@ -2504,11 +2511,22 @@ function initSectionOverlapFull(root = document) {
     cleanups.push(() => {
       timeline.scrollTrigger?.kill();
       timeline.kill();
-      gsapApi.killTweensOf([overlapSection, previousSection, overlay]);
+      gsapApi.killTweensOf([
+        overlapSection,
+        previousSection,
+        overlapTarget,
+        overlay,
+      ]);
 
       if (originalSectionStyle === null)
         overlapSection.removeAttribute("style");
       else overlapSection.setAttribute("style", originalSectionStyle);
+
+      if (overlapTarget !== previousSection) {
+        if (originalOverlapTargetStyle === null)
+          overlapTarget.removeAttribute("style");
+        else overlapTarget.setAttribute("style", originalOverlapTargetStyle);
+      }
 
       if (originalPreviousStyle === null)
         previousSection.removeAttribute("style");
