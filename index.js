@@ -1848,7 +1848,6 @@ function initDisciplineScroll(root = document) {
     const headLines = [];
     const textLines = [];
 
-    let headTween = null;
     let textTween = null;
     let stageSyncCall = null;
     let railDestroyed = false;
@@ -2061,6 +2060,20 @@ function initDisciplineScroll(root = document) {
         0
       );
 
+      if (headLines.length) {
+        tl.to(
+          headLines,
+          {
+            yPercent: -100,
+            opacity: 0,
+            duration: 0.8,
+            stagger: 0.04,
+            ease: "power2.out",
+          },
+          0
+        );
+      }
+
       tl.fromTo(
         imgList,
         {
@@ -2198,21 +2211,6 @@ function initDisciplineScroll(root = document) {
         const isInitial = stage === 0;
 
         if (wasInitial !== isInitial) {
-
-          // Cancel previous heading animation.
-          headTween?.kill();
-
-          if (headLines.length) {
-            headTween = gsap.to(headLines, {
-              yPercent: stage > 0 ? -100 : 0,
-              opacity: stage > 0 ? 0 : 1,
-              duration: 0.5,
-              stagger: 0.04,
-              ease: "power2.out",
-              overwrite: "auto",
-            });
-          }
-
           // Cancel previous regular text animation.
           textTween?.kill();
 
@@ -2254,10 +2252,8 @@ function initDisciplineScroll(root = document) {
       stageSyncCall = null;
 
       // Stop external tweens first.
-      headTween?.kill();
       textTween?.kill();
 
-      gsap.killTweensOf(headLines);
       gsap.killTweensOf(textLines);
 
       // Revert timeline and ScrollTrigger.
