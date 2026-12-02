@@ -1440,6 +1440,7 @@ function addSplitTextSequence({
 
   const originalHTML = target.innerHTML;
   const originalOpacity = target.style.opacity;
+  const originalMinHeight = target.style.minHeight;
 
   // =================================
   // MEASURE TARGET
@@ -1476,6 +1477,7 @@ function addSplitTextSequence({
   // =================================
 
   const layers = [];
+  let slotHeight = targetRect.height;
 
   validSources.forEach((source) => {
     const element = target.cloneNode(false);
@@ -1508,6 +1510,7 @@ function addSplitTextSequence({
     });
 
     splitInstances.push(split);
+    slotHeight = Math.max(slotHeight, element.getBoundingClientRect().height);
 
     gsap.set(split.lines, {
       yPercent: 100,
@@ -1520,9 +1523,17 @@ function addSplitTextSequence({
     });
   });
 
+  layers.forEach(({ element }) => {
+    gsap.set(element, {
+      height: slotHeight,
+      overflow: "hidden",
+    });
+  });
+
   // Target remains in document flow as invisible anchor.
   gsap.set(target, {
     opacity: 0,
+    minHeight: slotHeight,
   });
 
   const allLines = layers.flatMap(({ lines }) => lines);
@@ -1534,6 +1545,7 @@ function addSplitTextSequence({
   const visible = layers.map(() => false);
 
   let currentIndex = -1;
+  let queuedIndex = null;
   let transitionTween = null;
   let destroyed = false;
 
@@ -1566,18 +1578,16 @@ function addSplitTextSequence({
           )
         : -1;
 
+    if (transitionTween) {
+      queuedIndex = index === currentIndex ? null : index;
+      return;
+    }
+
     if (index === currentIndex) return;
 
     const previousIndex = currentIndex;
 
     const direction = index > previousIndex ? 1 : -1;
-
-    // Stop previous transition without resetting
-    // the current transform positions.
-    if (transitionTween) {
-      transitionTween.kill();
-      transitionTween = null;
-    }
 
     gsap.killTweensOf(allLines);
 
@@ -1675,6 +1685,12 @@ function addSplitTextSequence({
         if (transitionTween === tween) {
           transitionTween = null;
         }
+
+        const nextIndex = queuedIndex;
+        queuedIndex = null;
+        if (nextIndex !== null && nextIndex !== currentIndex) {
+          animateToStage(nextIndex);
+        }
       },
     });
 
@@ -1702,7 +1718,7 @@ function addSplitTextSequence({
           stagger: 0.04,
           ease: "power2.out",
         },
-        0
+        exitLines.length ? ">" : 0
       );
     }
 
@@ -1721,6 +1737,7 @@ function addSplitTextSequence({
     destroyed = true;
 
     transitionTween?.kill();
+    queuedIndex = null;
 
     gsap.killTweensOf(allLines);
 
@@ -1730,6 +1747,7 @@ function addSplitTextSequence({
 
     target.innerHTML = originalHTML;
     target.style.opacity = originalOpacity;
+    target.style.minHeight = originalMinHeight;
   });
 
   return animateToStage;
@@ -1832,6 +1850,8 @@ function initDisciplineScroll(root = document) {
 
     let headTween = null;
     let textTween = null;
+    let stageSyncCall = null;
+    let railDestroyed = false;
 
     // =================================
     // DYNAMIC TEXT CONFIG
@@ -2132,7 +2152,18 @@ function initDisciplineScroll(root = document) {
 
       let activeStage = 0;
 
+      const scheduleStageSync = () => {
+        if (stageSyncCall || destroyed || railDestroyed) return;
+
+        stageSyncCall = gsap.delayedCall(0.12, () => {
+          stageSyncCall = null;
+          syncStage();
+        });
+      };
+
       const syncStage = () => {
+        if (destroyed || railDestroyed) return;
+
         const stage = Math.max(
           0,
           Math.min(
@@ -2141,7 +2172,21 @@ function initDisciplineScroll(root = document) {
           )
         );
 
-        if (stage === activeStage) return;
+        if (stage === activeStage) {
+          stageSyncCall?.kill();
+          stageSyncCall = null;
+          return;
+        }
+
+        const scrollVelocity = tl.scrollTrigger?.getVelocity() || 0;
+
+        if (Math.abs(scrollVelocity) > 180) {
+          scheduleStageSync();
+          return;
+        }
+
+        stageSyncCall?.kill();
+        stageSyncCall = null;
 
         const previousStage = activeStage;
 
@@ -2201,12 +2246,12 @@ function initDisciplineScroll(root = document) {
     // CLEANUP
     // =================================
 
-    let railDestroyed = false;
-
     const cleanupRail = () => {
       if (railDestroyed) return;
 
       railDestroyed = true;
+      stageSyncCall?.kill();
+      stageSyncCall = null;
 
       // Stop external tweens first.
       headTween?.kill();
